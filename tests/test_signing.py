@@ -301,3 +301,21 @@ def test_a_sig_with_no_signers_file_is_unverifiable_not_forged(repo):
     (repo / ".cpo-signers").unlink()
     assert standing(repo) == "unverifiable"
     assert [p.rule for p in signing.lint_problems(repo, ["DESIGN.md"])] == ["unverifiable-signature"]
+
+
+def test_the_diff_takes_git_colours_and_honours_no_color(repo, monkeypatch):
+    repo, _ = repo
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    git(repo, "config", "color.diff.old", "magenta")
+    colors = signing.diff_colors(repo, tty=True)
+    lines = ["--- as signed\n", "+++ now\n", "@@ -1 +1 @@\n", "-was\n", "+is\n", " same\n"]
+    out = list(signing.paint(lines, colors))
+    assert out[3] == "\x1b[35m-was\x1b[m\n" and out[4] == "\x1b[32m+is\x1b[m\n"
+    assert out[5] == " same\n" and out[2].startswith("\x1b[36m@@")
+    assert signing.diff_colors(repo, tty=False) is None
+    git(repo, "config", "color.diff", "never")
+    assert signing.diff_colors(repo, tty=True) is None
+    git(repo, "config", "color.diff", "auto")
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert signing.diff_colors(repo, tty=True) is None
+    assert list(signing.paint(lines, None)) == lines

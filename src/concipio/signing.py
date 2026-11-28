@@ -303,6 +303,40 @@ def standing(root, path, doc, target, require=None):
     return "unproven" if require else "signed"
 
 
+# Implements [CPO§W57]
+def diff_colors(root, tty):
+    """The escape sequences git would colour a diff with in this
+    repository, by slot, or None where git would not colour one, or where
+    NO_COLOR is set."""
+    if os.environ.get("NO_COLOR"):
+        return None
+    on = subprocess.run(["git", "config", "--get-colorbool", "color.diff",
+                         "true" if tty else "false"], cwd=root, capture_output=True, text=True)
+    if on.stdout.strip() != "true":
+        return None
+    slots = {"old": "red", "new": "green", "frag": "cyan", "meta": "bold"}
+    colors = {k: subprocess.run(["git", "config", "--get-color", f"color.diff.{k}", v], cwd=root,
+                                capture_output=True, text=True).stdout
+              for k, v in slots.items()}
+    colors["reset"] = "\x1b[m"
+    return colors
+
+
+# Implements [CPO§W57]
+def paint(lines, colors):
+    """Diff lines, each coloured by its kind where colors are given."""
+    for line in lines:
+        kind = ("meta" if line.startswith(("--- ", "+++ ")) else
+                "frag" if line.startswith("@@") else
+                "old" if line.startswith("-") else
+                "new" if line.startswith("+") else None)
+        if not colors or kind is None or not colors[kind]:
+            yield line
+            continue
+        body = line.rstrip("\n")
+        yield colors[kind] + body + colors["reset"] + line[len(body):]
+
+
 # Implements [CPO§W52]
 def stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

@@ -1105,6 +1105,7 @@ def cmd_sign(args, defs, repo):
                          "user.signingkey to sign with.")
     if not key:
         print("No signing key in git's user.signingkey: signatures will carry no Sig.\n")
+    colors = signing.diff_colors(repo, sys.stdout.isatty())
     for r in waiting:
         t, doc = r["target"], r["doc"]
         what = "the doc" if t.kind == "doc" else f'section "{t.title}"'
@@ -1118,9 +1119,9 @@ def cmd_sign(args, defs, repo):
             print("(The text is unchanged since it was signed; the signature itself needs "
                   "renewing.)")
         else:
-            sys.stdout.writelines(difflib.unified_diff(
+            sys.stdout.writelines(signing.paint(difflib.unified_diff(
                 then.decode().splitlines(True), now.splitlines(True),
-                "as signed", "now"))
+                "as signed", "now"), colors))
         try:
             answer = input("\nSign this? [y]es, [n]o, [d]irective, [q]uit: ").strip().lower()
         except EOFError:

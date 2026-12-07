@@ -341,6 +341,56 @@ def paint(lines, colors):
         yield colors[kind] + body + colors["reset"] + line[len(body):]
 
 
+WORD = re.compile(r"\s+|\w+|[^\w\s]")
+
+
+# Implements [CPO§W58]
+def words(lines, colors):
+    """A unified diff shown word by word: context as it is, and each run of
+    removed lines merged with the added lines after it, with only the
+    words that differ coloured. File headers are left out, as git leaves
+    them out of a word diff."""
+    import difflib
+
+    def merged(old, new):
+        a, b = WORD.findall("".join(old)), WORD.findall("".join(new))
+        out = []
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if op == "equal":
+                out.append("".join(b[j1:j2]))
+                continue
+            gone, came = "".join(a[i1:i2]), "".join(b[j1:j2])
+            # Whitespace that changed, as when a paragraph reflows, shows
+            # as it now stands.
+            if not gone.strip():
+                gone = ""
+            # Colour stops at line ends, so a terminal paints no stray
+            # background past them.
+            for text, kind in ((gone, "old"), (came, "new")):
+                out += [colors[kind] + part + colors["reset"] if part.strip() else part
+                        for part in re.split(r"(\n)", text) if part]
+        text = "".join(out)
+        return text if text.endswith("\n") else text + "\n"
+
+    old, new, in_hunk = [], [], False
+    for line in list(lines) + ["@@\n"]:
+        if not in_hunk and not line.startswith("@@"):
+            continue
+        in_hunk = True
+        if line.startswith("-"):
+            old.append(line[1:])
+            continue
+        if line.startswith("+"):
+            new.append(line[1:])
+            continue
+        if old or new:
+            yield merged(old, new)
+            old, new = [], []
+        if line == "@@\n":
+            continue
+        yield colors["frag"] + line.rstrip("\n") + colors["reset"] + "\n" if line.startswith("@@") else line[1:]
+
+
 # Implements [CPO§W52]
 def stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

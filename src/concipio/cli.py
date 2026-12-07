@@ -299,6 +299,8 @@ def build_parser():
     sg.add_argument("--sections", action="store_true", help="sign each section, not each doc")
     sg.add_argument("--list", action="store_true",
                     help="list what awaits signing, without asking anything")
+    sg.add_argument("--lines", action="store_true",
+                    help="show changes line by line, not word by word")
     sub.add_parser("lsp", help="run a language server on stdio for editors")
     add("migrate", "convert a store that filed decisions by review into records")
     hp = sub.add_parser("help", help="print guidance").add_subparsers(dest="sub", required=True)
@@ -1119,9 +1121,10 @@ def cmd_sign(args, defs, repo):
             print("(The text is unchanged since it was signed; the signature itself needs "
                   "renewing.)")
         else:
-            sys.stdout.writelines(signing.paint(difflib.unified_diff(
-                then.decode().splitlines(True), now.splitlines(True),
-                "as signed", "now"), colors))
+            diff = difflib.unified_diff(then.decode().splitlines(True), now.splitlines(True),
+                                        "as signed", "now")
+            show = signing.words if colors and not args.lines else signing.paint
+            sys.stdout.writelines(show(diff, colors))
         try:
             answer = input("\nSign this? [y]es, [n]o, [d]irective, [q]uit: ").strip().lower()
         except EOFError:

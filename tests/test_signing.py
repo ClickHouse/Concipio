@@ -322,3 +322,17 @@ def test_the_diff_takes_git_colours_and_honours_no_color(repo, monkeypatch):
     body = ["--- as signed\n", "+++ now\n", "@@ -1 +1 @@\n", "--- x\n", "+++ y\n"]
     out = list(signing.paint(body, colors))
     assert out[3].startswith("\x1b[35m") and out[4].startswith("\x1b[32m")
+
+
+def test_a_coloured_diff_shows_only_the_words_that_changed(repo, monkeypatch):
+    repo, _ = repo
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    colors = signing.diff_colors(repo, tty=True)
+    old = ["The ring refuses when\n", "full, and waits.\n", "Unchanged.\n"]
+    new = ["The ring blocks when full,\n", "and waits.\n", "Unchanged.\n"]
+    out = "".join(signing.words(difflib.unified_diff(old, new, "a", "b"), colors))
+    red, green, reset = colors["old"], colors["new"], colors["reset"]
+    assert f"{red}refuses{reset}" in out and f"{green}blocks{reset}" in out
+    assert "waits." in out and red + "waits" not in out and green + "waits" not in out
+    assert "--- a" not in out and out.endswith("Unchanged.\n")
+    assert out.count("\n") == 4, "a reflow shows the new line breaks only"

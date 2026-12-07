@@ -300,6 +300,12 @@ that.
     git's `color.diff` and `color.ui` decide whether, and its
     `color.diff.old`, `new`, `frag` and `meta` slots which colours, so a
     person's own git settings carry over. `NO_COLOR` turns colour off.
+    - **CPO§W58:** A coloured diff compares words, as git's
+      `--color-words` does: each run of removed lines is compared with
+      the added lines after it, word by word, and only the words that
+      changed are coloured. Prose wraps, so one changed word reflows the
+      rest of its paragraph, which a line diff shows as all new.
+      `--lines` shows the line diff instead.
 - **CPO§W51:** The text before is the doc as it stood at the commit
   that wrote the signature now in it, which git finds by the
   signature's own value; a signature not yet committed is compared with

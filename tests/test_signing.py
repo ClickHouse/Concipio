@@ -336,3 +336,6 @@ def test_a_coloured_diff_shows_only_the_words_that_changed(repo, monkeypatch):
     assert "waits." in out and red + "waits" not in out and green + "waits" not in out
     assert "--- a" not in out and out.endswith("Unchanged.\n")
     assert out.count("\n") == 4, "a reflow shows the new line breaks only"
+    old, new = ["One.\n", "\n", "Two.\n"], ["One.\n", "Two.\n"]
+    out = "".join(signing.words(difflib.unified_diff(old, new, "a", "b"), colors))
+    assert out.split("\n")[1:] == ["One.", f"{red}¶{reset}", "Two.", ""], "a removed break shows"

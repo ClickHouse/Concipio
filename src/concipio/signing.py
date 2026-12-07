@@ -369,8 +369,11 @@ def words(lines, colors):
             for text, kind in ((gone, "old"), (came, "new")):
                 out += [colors[kind] + part + colors["reset"] if part.strip() else part
                         for part in re.split(r"(\n)", text) if part]
-        text = "".join(out)
-        return text if text.endswith("\n") else text + "\n"
+        # A removed blank line is a removed paragraph break, which word
+        # matching cannot show, so it shows as a marker of its own.
+        gone_breaks = sum(not l.strip() for l in old) - sum(not l.strip() for l in new)
+        text = (colors["old"] + "¶" + colors["reset"] + "\n") * max(gone_breaks, 0) + "".join(out)
+        return text if not text or text.endswith("\n") else text + "\n"
 
     old, new, in_hunk = [], [], False
     for line in list(lines) + ["@@\n"]:

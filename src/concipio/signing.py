@@ -324,9 +324,13 @@ def diff_colors(root, tty):
 
 # Implements [CPO§W57]
 def paint(lines, colors):
-    """Diff lines, each coloured by its kind where colors are given."""
+    """Diff lines, each coloured by its kind where colors are given. File
+    headers come only before the first hunk, so a body line such as a
+    removed `-- x` is not taken for one."""
+    in_hunk = False
     for line in lines:
-        kind = ("meta" if line.startswith(("--- ", "+++ ")) else
+        in_hunk = in_hunk or line.startswith("@@")
+        kind = ("meta" if not in_hunk and line.startswith(("--- ", "+++ ")) else
                 "frag" if line.startswith("@@") else
                 "old" if line.startswith("-") else
                 "new" if line.startswith("+") else None)

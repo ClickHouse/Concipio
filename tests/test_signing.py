@@ -319,3 +319,6 @@ def test_the_diff_takes_git_colours_and_honours_no_color(repo, monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     assert signing.diff_colors(repo, tty=True) is None
     assert list(signing.paint(lines, None)) == lines
+    body = ["--- as signed\n", "+++ now\n", "@@ -1 +1 @@\n", "--- x\n", "+++ y\n"]
+    out = list(signing.paint(body, colors))
+    assert out[3].startswith("\x1b[35m") and out[4].startswith("\x1b[32m")

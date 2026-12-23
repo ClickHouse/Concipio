@@ -306,6 +306,8 @@ def test_a_sig_with_no_signers_file_is_unverifiable_not_forged(repo):
 def test_the_diff_takes_git_colours_and_honours_no_color(repo, monkeypatch):
     repo, _ = repo
     monkeypatch.delenv("NO_COLOR", raising=False)
+    # git colours nothing on a dumb terminal, or on none, as in CI.
+    monkeypatch.setenv("TERM", "xterm")
     git(repo, "config", "color.diff.old", "magenta")
     colors = signing.diff_colors(repo, tty=True)
     lines = ["--- as signed\n", "+++ now\n", "@@ -1 +1 @@\n", "-was\n", "+is\n", " same\n"]
@@ -327,6 +329,8 @@ def test_the_diff_takes_git_colours_and_honours_no_color(repo, monkeypatch):
 def test_a_coloured_diff_shows_only_the_words_that_changed(repo, monkeypatch):
     repo, _ = repo
     monkeypatch.delenv("NO_COLOR", raising=False)
+    # git colours nothing on a dumb terminal, or on none, as in CI.
+    monkeypatch.setenv("TERM", "xterm")
     colors = signing.diff_colors(repo, tty=True)
     old = ["The ring refuses when\n", "full, and waits.\n", "Unchanged.\n"]
     new = ["The ring blocks when full,\n", "and waits.\n", "Unchanged.\n"]

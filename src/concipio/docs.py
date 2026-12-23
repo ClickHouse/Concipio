@@ -55,7 +55,7 @@ def repo_root(start="."):
 
 # Concipio's own files mention tags by the hundred, as the subjects of
 # their records, and never cite them.
-OWN_FILES = (".cpo", ".cpo-baseline.toml")
+OWN_FILES = (".cpo", ".cpo-baseline.toml", ".cpo-retired.toml")
 
 
 # Markdown in its common spellings, MDX included, as documentation sites
@@ -371,6 +371,41 @@ def find_definitions(root, files, pattern=None):
     return defs, errors
 
 
+@dataclass
+class Site:
+    """A place on a line that names a tag: `definition`; `full`, as `X§1`;
+    `pinned`, as `X§1@v2`; or `short`, one ID in a bracketed list. A short
+    site spans the ID alone, and the others the whole tag."""
+    tag: str
+    start: int
+    end: int
+    form: str
+
+
+def tag_sites(line, short_prefix=None, defined=None):
+    """Every place on a line of prose or code that names a tag. `defined`
+    says whether a tag is, for lists of plain numbers."""
+    m = DEFINITION.match(line)
+    if m:
+        yield Site(f"{m['prefix']}§{m['id']}", m.start("prefix"), m.end("id"), "definition")
+        line = " " * m.start("rest") + m["rest"]
+    for m in TAG.finditer(line):
+        # A tag pinned to another repository's release is that repository's
+        # to check [T30].
+        yield Site(m.group(0), m.start(), m.end(),
+                   "pinned" if line[m.end():m.end() + 1] == "@" else "full")
+    # Implements [CPO§T7]
+    for m in SHORT_LIST.finditer(line) if short_prefix else ():
+        # A list of plain numbers cites tags only if each is one; otherwise,
+        # as `[1, 64]`, it is a range, and cites nothing.
+        if re.fullmatch(r"[\d,\s]+", m.group(1)) and not all(
+                defined(f"{short_prefix}§{x}") for x in re.findall(r"\d+", m.group(1))):
+            continue
+        for im in re.finditer(ID, m.group(1)):
+            at = m.start(1) + im.start()
+            yield Site(f"{short_prefix}§{im.group(0)}", at, at + len(im.group(0)), "short")
+
+
 def role_before(line, start):
     m = ROLE_WORD.search(line[:start + 1])
     return {"Implements": "implementation", "Tests": "test"}.get(
@@ -389,42 +424,27 @@ def find_citations(root, files, defs):
         doc = is_doc(path)
         lines = prose_lines(text) if doc else enumerate(text.splitlines(), 1)
         prefixes = defined_prefixes.get(path, set())
-        # Implements [CPO§T7]
         short_prefix = next(iter(prefixes)) if len(prefixes) == 1 else None
         for n, line in lines:
-            if DEFINITION.match(line):
-                line = DEFINITION.sub(lambda m: m["indent"] + (m["rest"] or ""), line)
-            for m in TAG.finditer(line):
-                tag = m.group(0)
-                if tag in defs:
-                    role = role_before(line, m.start() - 1)
-                    defs[tag].citations.append(
-                        Citation(path, n, role, line.strip(), m.start(), m.end()))
-                elif not line[m.end():m.end() + 1] == "@":
-                    # A tag pinned to another repository's release is that
-                    # repository's to check [T30]. A numbered section's ID
-                    # runs on past the digits, as `DESIGN§5c` does; the
-                    # source reader counts such a citation when it resolves.
-                    full = re.match(SECTION_ID, line[m.start(2):])
-                    full = f"{m.group(1)}§{full.group(0)}" if full else tag
+            m = DEFINITION.match(line)
+            text = (m["rest"] if m else line).strip()
+            for s in tag_sites(line, short_prefix, defs.__contains__):
+                if s.form == "definition":
+                    continue
+                if s.tag in defs:
+                    role = "reference" if s.form == "short" else role_before(line, s.start - 1)
+                    defs[s.tag].citations.append(Citation(path, n, role, text, s.start, s.end))
+                elif s.form == "short":
+                    unresolved(defs, path, n, s.tag)
+                elif s.form == "full":
+                    # A numbered section's ID runs on past the digits, as
+                    # `DESIGN§5c` does; the source reader counts such a
+                    # citation when it resolves.
+                    prefix = s.tag.split("§", 1)[0]
+                    full = re.match(SECTION_ID, line[s.start + len(prefix) + 1:])
+                    full = f"{prefix}§{full.group(0)}" if full else s.tag
                     if full not in defs:
                         unresolved(defs, path, n, full)
-            if doc and short_prefix:
-                for m in SHORT_LIST.finditer(line):
-                    # A list of plain numbers cites tags only if each is one;
-                    # otherwise, as `[1, 64]`, it is a range, and cites nothing.
-                    if re.fullmatch(r"[\d,\s]+", m.group(1)) and not all(
-                            f"{short_prefix}§{x}" in defs for x in re.findall(r"\d+", m.group(1))):
-                        continue
-                    for im in re.finditer(ID, m.group(1)):
-                        tag = f"{short_prefix}§{im.group(0)}"
-                        if tag in defs:
-                            col = m.start(1) + im.start()
-                            defs[tag].citations.append(Citation(
-                                path, n, "reference", line.strip(), col,
-                                col + len(im.group(0))))
-                        else:
-                            unresolved(defs, path, n, tag)
 
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")

@@ -37,8 +37,9 @@ statements, which projects define and Concipio checks and answers from.
   catches a person's typo and an agent's malformed output alike.
 - **CPO§F15:** A statement's `Updated` field is checked against git: if the
   statement's lines changed after that date, the field is stale, and so may
-  be the claim. `cpo brief` also flags active work whose `Updated` date is
-  older than a project-set number of days.
+  be the claim. A tag renamed in them is no change [T81]. `cpo brief`
+  also flags active work whose `Updated` date is older than a project-set
+  number of days.
 
 ## Schemas
 

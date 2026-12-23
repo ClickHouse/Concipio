@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import docs, doc_model
+from . import docs, doc_model, retag
 
 SIGNED, SIG = "Signed", "Sig"
 NAMESPACE = "concipio"
@@ -246,32 +246,78 @@ def match_target(doc, target, path):
 UNCOMMITTED = object()
 
 
-def before(root, path, doc, target, display=False):
+def before(root, path, doc, target, display=False, renamed=True):
     """The covered text as the signature now in the target last saw it, at
-    the commit that wrote it. A signature not committed yet was written for
-    the text as it stands, so it has nothing before it: UNCOMMITTED, or
-    for `display`, the last commit's text, to show what changed since.
-    None if the target was never signed, or did not exist then."""
+    the commit that wrote it, with the tags renamed since then under their
+    new names, unless not `renamed` [CPO§W59]. A signature not committed yet
+    was written for the text as it stands, so it has nothing before it:
+    UNCOMMITTED, or for `display`, the last commit's text, to show what
+    changed since. None if the target was never signed, or did not exist
+    then."""
     fields, _ = fields_of(doc, target)
     if SIGNED not in fields:
         return None
     sha = signed_at(root, path, fields[SIGNED])
     if sha is None and not display:
         return UNCOMMITTED
-    old = text_at(root, sha or "HEAD", path)
+    then = signed_doc(root, path, target, sha or "HEAD", renamed)
+    return covered(*then, own_signed=False) if then else None
+
+
+# Implements [CPO§W51]
+def signed_doc(root, path, target, rev, renamed=True):
+    """A doc at a commit, and the target in it, or None. A heading may cite
+    a tag, so the target is looked for with later renames applied."""
+    old = text_at(root, rev, path)
     if old is None:
         return None
-    then = doc_model.parse(old)
+    then = doc_model.parse(retag.carry(root, path, old, retag.renames_since(root, rev), rev))
     t = match_target(then, target, path)
-    return covered(then, t, own_signed=False) if t else None
+    if t is None or renamed:
+        return t and (then, t)
+    return same_place(path, then, t, doc_model.parse(old))
+
+
+# Implements [CPO§W59]
+def same_place(path, doc, target, other):
+    """A target's counterpart in a copy of its doc that differs only in tags,
+    which move no heading."""
+    here = targets(path, doc, sections=True)
+    there = targets(path, other, sections=True)
+    i = next((i for i, t in enumerate(here) if (t.kind, t.start) == (target.kind, target.start)), None)
+    return (other, there[i]) if i is not None and len(here) == len(there) else None
+
+
+# Implements [CPO§W59]
+def proven_before_renames(root, path, doc, target):
+    """Whether `Sig` verifies on the text as it was before recorded renames
+    of its tags, and the text now is that one renamed and nothing else. The
+    renames are undone in the text at hand, so that a squashed history or a
+    signature never committed apart does not matter; failing that, the text
+    is read from the commit that wrote the signature."""
+    fields, _ = fields_of(doc, target)
+
+    def verifies(old):
+        return old is not None and verify_bytes(covered(*old), fields[SIG],
+                                                name_of(fields[SIGNED]), signers_file(root))
+    if any(verifies(same_place(path, doc, target, doc_model.parse(data)))
+           for data in retag.earlier_texts(root, path, doc.text)):
+        return True
+    sha = signed_at(root, path, fields[SIGNED])
+    return sha is not None and bool(retag.renames_since(root, sha)) and \
+        before(root, path, doc, target) == covered(doc, target, own_signed=False) and \
+        verifies(signed_doc(root, path, target, sha, renamed=False))
 
 
 # Implements [CPO§W54, CPO§W55]
 def standing(root, path, doc, target, require=None):
     """Where a target's signature stands: unsigned; signed, as written or
-    proven; stale, if its text changed since; invalid, if `Sig` does not
-    verify though the text is unchanged; or unproven, if the project
-    requires proof and there is none."""
+    proven; retagged, if its `Sig` proves the text as it stood before
+    recorded renames of its tags, or outdated, if that is so but the
+    project requires proof of the text as it stands; stale, if its text
+    changed since; invalid, if `Sig` does not verify though the text is
+    unchanged; or unproven, if the project requires proof and there is
+    none."""
     fields, _ = fields_of(doc, target)
     if SIGNED not in fields:
         return "unsigned"
@@ -281,6 +327,8 @@ def standing(root, path, doc, target, require=None):
     if SIG in fields and verify_bytes(covered(doc, target), fields[SIG],
                                       name_of(fields[SIGNED]), signers_file(root)):
         return "proven"
+    if SIG in fields and proven_before_renames(root, path, doc, target):
+        return "outdated" if require else "retagged"
     if require and SIG not in fields:
         # Where proof is required, a signature without it is no signature,
         # whatever else changed.
@@ -463,6 +511,9 @@ MESSAGES = {
               "the change and sign again with cpo sign"),
     "invalid": ("invalid-signature", "{what} has a Sig that does not verify as {who}'s, though "
                 "its text is unchanged; a person must sign it again with cpo sign"),
+    "outdated": ("unproven-signature", "{what} was proven signed by {who} before cpo retag "
+                 "renamed tags in it, and .cpo requires proof of the text as it stands; only "
+                 "{who} can sign it again, with cpo sign"),
     "unproven": ("unproven-signature", "{what} is signed by {who} with no Sig, and .cpo "
                  "requires proof; only {who} can sign it, with cpo sign"),
     "unverifiable": ("unverifiable-signature", "{what} has a Sig, but there is no signers file "

@@ -218,6 +218,9 @@ The conventions:
   lint asks again when the date ages or the code citing it changes.
 - Headings say what is true now. Dates and status words such as "built" or
   "settled" in a design's headings are history, which belongs in reports.
+- Rename a tag with `cpo retag <old> <new>`, or many with `--map <file>`,
+  never by hand: it rewrites every citation, records what the tag became,
+  and keeps signatures. It only shows the changes until given `--write`.
 - When a mechanism is removed, list its names under `[retired]` in `.cpo`,
   each with why; lint then finds the passages that still describe it. Old
   text kept verbatim goes under a path `.cpo` lists in `archive`, where

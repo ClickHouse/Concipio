@@ -14,8 +14,8 @@ that stand in for citations where code cannot carry one. It refines [M13],
 **CPO§T1:** The format is conventions for text people already write:
 concepts are statements in design docs, and citations are comments in code.
 By default Concipio adds nothing else to the tracked tree. Anchor files appear
-only where code cannot carry a citation, and `.cpo` only where a project
-overrides a default.
+only where code cannot carry a citation, `.cpo` only where a project
+overrides a default, and the retired list [T36] only once a tag is renamed.
 
 ## Tags
 
@@ -74,10 +74,33 @@ overrides a default.
   numbered section the next sub-number, as `5c.4` under `5c`, with a
   heading one level deeper. Agents and people refine a design without
   counting IDs by hand, and promoting a to-do [Y19] is the same step.
-- **CPO§T36:** A tracked list records retired IDs and the final number of
-  each merged provisional ID. Concipio checks citations against it without
-  needing history, so a shallow clone can tell a retired ID from a new one
-  [T5].
+- **CPO§T36:** A tracked list, `.cpo-retired.toml`, records retired IDs and
+  the final number of each merged provisional ID. Concipio checks citations
+  against it without needing history, so a shallow clone can tell a retired
+  ID from a new one [T5]. A citation of a renamed tag is reported with what
+  it became, and so is a definition that uses one again. Each entry holds
+  the renames made at one time, and entries are read in order of time, so
+  branches that each add one merge by keeping both.
+  - **CPO§T80:** `cpo retag <old> <new>` renames a tag wherever it is defined
+    or cited, and `--map <file>` renames many, `old new` on each line. It
+    shows what would change, and writes only with `--write`. The renames
+    apply all at once, so two tags may swap. What it rewrites is what
+    `cpo lint` counts as a definition or citation, in docs and code, and the
+    tags `.cpo` and the baseline name.
+    - **CPO§T83:** Other mentions of a retired tag are listed and left
+      alone: examples in Markdown code [T20], tags pinned to a release
+      [T30], ranges, and files Concipio does not read. A person decides
+      whether each should follow.
+    - **CPO§T82:** Everything is checked before anything is written. The old
+      tag must be defined once and not by a numbered heading [T39], whose
+      number is its title's to change. The new one must be neither defined
+      nor retired, by the list or by history [T5]. The result is then read
+      back, and refused if any citation would cite another statement.
+    - **CPO§T81:** A rename the list records is not an edit. Text is compared
+      with an earlier version of itself after the renames recorded since are
+      applied to that version, so an `Updated` or `Verified` date [F15, F16]
+      and a signature [W59] go stale only when something else changed. The
+      list and the renamed text must therefore be committed together.
 - **CPO§T20:** Tags inside Markdown code, whether blocks or inline spans,
   are examples, except in a block tagged `cpo`, which holds data [F14].
   Concipio parses Markdown, and source comments, before it looks for tags.

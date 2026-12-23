@@ -12,7 +12,7 @@ from importlib import resources
 
 from pathlib import Path
 
-from . import docs, lint as lint_mod, review
+from . import docs, lint as lint_mod, retag, review
 
 
 def emit(data, human, as_json):
@@ -42,6 +42,44 @@ def describe(d, defs):
     return "\n".join(lines)
 
 
+# Implements [CPO§T80]
+def cmd_retag(args, repo):
+    if bool(args.map) == bool(args.pair) or len(args.pair) not in (0, 2):
+        raise SystemExit("cpo retag takes an old tag and a new one, or --map with a file of them")
+    plan = retag.plan(repo, retag.read_map(args.map) if args.map else [tuple(args.pair)],
+                      skip=Path(args.map).resolve() if args.map else None)
+    if args.write:
+        retag.apply(plan)
+    lines = ["Renamed:" if args.write else "Would rename:"]
+    for old, new in plan.tags.items():
+        n = sum(1 for places in plan.places.values() for _, tag, form in places
+                if tag == old and form not in ("definition", "setting"))
+        path, line = plan.where[old]
+        lines.append(f"  {old} -> {new} ({plan.names[old]}), at {path}:{line}, cited {n} "
+                     f"time{'' if n == 1 else 's'}")
+    lines += ["", "Changed:" if args.write else "Would change:"]
+    for path, places in plan.places.items():
+        at = ", ".join(map(str, sorted({n for n, _, _ in places})))
+        lines.append(f"  {path}: {len(places)} place{'' if len(places) == 1 else 's'}, on "
+                     f"line{'s' if ',' in at else ''} {at}")
+    lines.append(f"  {retag.RETIRED}: the record of these renames")
+    if plan.left:
+        lines += ["", "Left alone, being no citation Concipio reads; check each by hand:"]
+        lines += [f"  {path}:{n}: {text[:100]}" for path, n, text in plan.left]
+    lines += ["", f"Commit {retag.RETIRED} with the rest, then run cpo lint." if args.write else
+              "Nothing was written; add --write to write it."]
+    emit({"written": args.write,
+          "renames": [{"old": old, "new": new, "name": plan.names[old],
+                       "path": plan.where[old][0], "line": plan.where[old][1]}
+                      for old, new in plan.tags.items()],
+          "places": [{"path": path, "line": n, "tag": tag, "form": form}
+                     for path, places in plan.places.items() for n, tag, form in places],
+          "left_alone": [{"path": path, "line": n, "text": text}
+                         for path, n, text in plan.left]},
+         "\n".join(lines), args.json)
+    return 0
+
+
 # Implements [CPO§V15]
 def cmd_show(args, defs):
     queries = [q for arg in args.tags for q in re.split(r"[,\s]+", arg.strip("[]")) if q]
@@ -53,7 +91,10 @@ def cmd_show(args, defs):
         elif tags:
             missing.append(f"{q} is ambiguous: {', '.join(sorted(tags))}")
         else:
-            missing.append(f"{q} is not defined")
+            gone = {t: new for t, new in retag.retired(docs.repo_root()).items()
+                    if q in (t, t.split("§", 1)[1])}
+            missing.append(f"{q} is not defined" + "".join(
+                f"; {t} became {lint_mod.renamed_to(new, defs)}" for t, new in gone.items()))
     emit([asdict(d) for d in found],
          "\n\n".join(describe(d, defs) for d in found), args.json)
     for m in missing:
@@ -301,6 +342,13 @@ def build_parser():
                     help="list what awaits signing, without asking anything")
     sg.add_argument("--lines", action="store_true",
                     help="show changes line by line, not word by word")
+    rt = add("retag", "rename tags everywhere they are defined and cited")
+    rt.add_argument("pair", nargs="*", metavar="TAG", help="the old tag, then the new one")
+    rt.add_argument("--map", metavar="FILE",
+                    help="rename many at once: `old new` on each line, applied together, so "
+                         "tags may swap")
+    rt.add_argument("--write", action="store_true",
+                    help="write the changes; without it, only show them")
     sub.add_parser("lsp", help="run a language server on stdio for editors")
     add("migrate", "convert a store that filed decisions by review into records")
     hp = sub.add_parser("help", help="print guidance").add_subparsers(dest="sub", required=True)
@@ -314,7 +362,7 @@ def main(argv=None):
         args.json = not sys.stdout.isatty()
     try:
         return dispatch(args)
-    except (review.ReviewError, subprocess.CalledProcessError) as e:
+    except (review.ReviewError, retag.RetagError, subprocess.CalledProcessError) as e:
         msg = e.stderr.strip() if isinstance(e, subprocess.CalledProcessError) else str(e)
         print(f"cpo: {msg}", file=sys.stderr)
         return 1
@@ -340,6 +388,8 @@ def dispatch(args):
     if args.command in ("review", "reviewable", "migrate") or key in REVIEW_COMMANDS:
         with review.Store(repo).lock():
             return run_review_command(repo, key, args)
+    if args.command == "retag":
+        return cmd_retag(args, repo)
     _, defs, errors = docs.load()
 
     for e in errors:
@@ -1045,7 +1095,7 @@ def cmd_status(args, defs, repo):
     return status
 
 
-AWAITING = ("unsigned", "stale", "invalid", "unproven")
+AWAITING = ("unsigned", "stale", "invalid", "unproven", "outdated")
 
 
 def sign_targets(args, defs, repo):
@@ -1123,6 +1173,8 @@ def cmd_sign(args, defs, repo):
         else:
             diff = difflib.unified_diff(then.decode().splitlines(True), now.splitlines(True),
                                         "as signed", "now")
+            if then != signing.before(repo, r["path"], doc, t, display=True, renamed=False):
+                print("(Tags renamed since it was signed are shown under their new names.)")
             show = signing.words if colors and not args.lines else signing.paint
             sys.stdout.writelines(show(diff, colors))
         try:

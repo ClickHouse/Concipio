@@ -315,6 +315,7 @@ def check(root, files, defs, limits, cfg=None):
     problems += field_problems(root, files, defs, cfg or {}, limits["master"])
     problems += dangling_sections(root, files)
     problems += dangling_tags(root, files, defs)
+    problems += split_namespaces(defs)
     problems += history_in_headings(root, files, defs, (cfg or {}).get("lint", {}).get("history_words"))
     problems += quoted_headings(root, defs)
     problems += unread_headings(root, files)
@@ -571,6 +572,44 @@ def dangling_tags(root, files, defs):
     return out
 
 
+# Implements [CPO§T79]
+def split_namespaces(defs):
+    """A problem for each doc that defines tags in a namespace another doc
+    looks like the owner of, valued by how many it defines there."""
+    spaces = {}
+    for d in defs.values():
+        prefix, ident = d.tag.split("§", 1)
+        letters = re.match(r"[A-Z]*", ident).group(0)
+        if letters:
+            spaces.setdefault(f"{prefix}§{letters}", {}).setdefault(d.path, []).append(d)
+    out = []
+    for space, by_doc in sorted(spaces.items()):
+        if len(by_doc) < 2:
+            continue
+        for ds in by_doc.values():
+            ds.sort(key=lambda d: docs.sort_key(d.tag))
+        # A doc `.cpo` declares as a source owns the numbers of its headings.
+        declared = {p for p, ds in by_doc.items() if any(d.heading for d in ds)}
+        # IDs are serial, so the doc holding the first began the namespace.
+        owner = min(declared or by_doc, key=lambda p: docs.sort_key(by_doc[p][0].tag))
+        first = by_doc[owner][0].tag.split("§", 1)[1]
+        total = sum(map(len, by_doc.values()))
+        for path, ds in sorted(by_doc.items()):
+            if path == owner or path in declared:
+                continue
+            ids = ", ".join(d.tag.split("§", 1)[1] for d in ds)
+            others = sorted(set(by_doc) - {path, owner})
+            out.append(Problem(
+                path, min(d.line for d in ds), "split-namespace",
+                f"defines {ids} in {space}, which {owner} looks like the owner of, since it "
+                f"defines {first} and {len(by_doc[owner])} of the {total} tags"
+                + (f"; {', '.join(others)} define{'s' if len(others) == 1 else ''} some too"
+                   if others else "")
+                + ". A namespace belongs to one doc: move these there, or give them a "
+                "namespace of this doc's own", space, len(ds)))
+    return out
+
+
 # Implements [CPO§T43]
 def dangling_sections(root, files):
     """Bare section numbers that name no section of their own doc, in the
@@ -718,7 +757,8 @@ def stale_marks(root, files, defs, cfg):
 # Implements [CPO§M52]
 STANDARDS = {
     "completeness": ("orphan",),
-    "correctness": ("dangling-section", "dangling-tag", "stale-updated", "schema", "undeclared-field",
+    "correctness": ("dangling-section", "dangling-tag", "split-namespace",
+                    "stale-updated", "schema", "undeclared-field",
                     "field-syntax", "unverified-critical", "stale-critical",
                     "history-in-heading", "retired-term",
                     "retired-term-live", "unread-heading", "unbacked-claim",

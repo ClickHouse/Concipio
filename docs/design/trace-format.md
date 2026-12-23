@@ -31,6 +31,12 @@ overrides a default.
   master owns `CPO§M` and `CPO§R`, and this doc owns `CPO§T`. Every
   definition in a namespace must come from the doc that owns it, so two docs
   cannot collide by numbering into the same namespace.
+  - **CPO§T79:** `cpo lint` reports each doc that defines tags in a namespace
+    another doc owns. No config names the owner, so Concipio infers it: IDs
+    are serial, so the doc holding the lowest number began the namespace.
+    A child doc is a doc like any other, and takes a namespace of its own.
+    An ID with no letters is in no namespace, and a doc `.cpo` declares as
+    a source owns its headings' numbers [T39].
 - **CPO§T37:** A tag is an identity, not a name. Every tool output and every
   agent reply that mentions a tag gives its name with it, as in "R2
   (Competing concepts)." A definition may carry a short bold title for this;

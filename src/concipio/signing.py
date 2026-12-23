@@ -342,6 +342,9 @@ def paint(lines, colors):
 
 
 WORD = re.compile(r"\s+|\w+|[^\w\s]")
+# A blank line among a line's words. No line holds two newlines, so no word
+# or space is mistaken for it.
+BREAK = "\n\n"
 
 
 # Implements [CPO§W58]
@@ -352,27 +355,34 @@ def words(lines, colors):
     them out of a word diff."""
     import difflib
 
+    def tokens(lines):
+        return [t for line in lines for t in (WORD.findall(line) if line.strip() else [BREAK])]
+
+    def as_text(toks):
+        return "".join("\n" if t == BREAK else t for t in toks)
+
+    def removed(toks):
+        # Whitespace that changed, as when a paragraph reflows, shows as it
+        # now stands. A removed blank line is a removed paragraph break,
+        # which no word can show, so it shows as a marker where it was.
+        if not any(t.strip() for t in toks):
+            toks = [t for t in toks if t == BREAK]
+        return "".join("¶\n" if t == BREAK else t for t in toks)
+
     def merged(old, new):
-        a, b = WORD.findall("".join(old)), WORD.findall("".join(new))
+        a, b = tokens(old), tokens(new)
         out = []
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
             if op == "equal":
-                out.append("".join(b[j1:j2]))
+                out.append(as_text(b[j1:j2]))
                 continue
-            gone, came = "".join(a[i1:i2]), "".join(b[j1:j2])
-            # Whitespace that changed, as when a paragraph reflows, shows
-            # as it now stands.
-            if not gone.strip():
-                gone = ""
+            gone, came = removed(a[i1:i2]), as_text(b[j1:j2])
             # Colour stops at line ends, so a terminal paints no stray
             # background past them.
             for text, kind in ((gone, "old"), (came, "new")):
                 out += [colors[kind] + part + colors["reset"] if part.strip() else part
                         for part in re.split(r"(\n)", text) if part]
-        # A removed blank line is a removed paragraph break, which word
-        # matching cannot show, so it shows as a marker of its own.
-        gone_breaks = sum(not l.strip() for l in old) - sum(not l.strip() for l in new)
-        text = (colors["old"] + "¶" + colors["reset"] + "\n") * max(gone_breaks, 0) + "".join(out)
+        text = "".join(out)
         return text if not text or text.endswith("\n") else text + "\n"
 
     old, new, in_hunk = [], [], False

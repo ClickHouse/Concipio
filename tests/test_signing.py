@@ -339,3 +339,22 @@ def test_a_coloured_diff_shows_only_the_words_that_changed(repo, monkeypatch):
     old, new = ["One.\n", "\n", "Two.\n"], ["One.\n", "Two.\n"]
     out = "".join(signing.words(difflib.unified_diff(old, new, "a", "b"), colors))
     assert out.split("\n")[1:] == ["One.", f"{red}¶{reset}", "Two.", ""], "a removed break shows"
+
+
+def test_a_removed_break_is_marked_where_it_was(repo):
+    red, reset = "<", ">"
+    colors = {"old": red, "new": "{", "frag": "", "meta": "", "reset": reset}
+
+    def shown(old, new):
+        lines = difflib.unified_diff(old, new, "a", "b")
+        return "".join(signing.words(lines, colors)).split("\n", 1)[1]
+
+    assert shown(["Red.\n", "Two.\n", "\n", "Three.\n"], ["Blue.\n", "Two.\n", "Tree.\n"]) == (
+        "<Red>{Blue>.\nTwo.\n<¶>\n<Three>{Tree>.\n"), "after the edit above it, not before"
+    old = ["A ring refuses.\n", "\n", "It waits when it is full.\n", "A log never does.\n"]
+    new = ["A ring blocks.\n", "It waits when it is full.\n", "\n", "A log never will.\n"]
+    # One run, whichever line a line diff would have matched.
+    run = ["@@ -1,4 +1,4 @@\n"] + ["-" + line for line in old] + ["+" + line for line in new]
+    assert "".join(signing.words(run, colors)) == (
+        "@@ -1,4 +1,4 @@>\nA ring <refuses>{blocks>.\n<¶>\nIt waits when it is full.\n\nA log never <does>{will>.\n"
+    ), "a break added elsewhere hides no removal"

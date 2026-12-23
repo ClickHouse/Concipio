@@ -164,7 +164,8 @@ def carry(root, path, data, renames, rev=None):
 def earlier_texts(root, path, data):
     """The bytes with the recorded renames undone, newest first, one step
     at a time, for as long as redoing each gives back what it was undone
-    from exactly."""
+    from exactly. A step that may have written short citations in full is
+    given both ways, with those citations full and all short."""
     try:
         text = data.decode()
     except UnicodeDecodeError:
@@ -177,7 +178,25 @@ def earlier_texts(root, path, data):
             return
         if was != text:
             yield was.encode()
+            short = shortened(root, path, was, tags)
+            if short != was and rewrite(root, path, short, tags, defined_at(
+                    root, None, {**tags, **back}))[0] == text:
+                yield short.encode()
         text = was
+
+
+def shortened(root, path, text, tags):
+    """A doc's text with its full citations of the given tags, each alone in
+    its brackets, made short where its own prefix is theirs."""
+    prefix = doc_prefix(root, path, text)
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(visible_lines(path, text) if prefix else ()):
+        for s in sorted(docs.tag_sites(line), key=lambda s: -s.start):
+            if s.form == "full" and s.tag in tags and s.tag.startswith(f"{prefix}§") \
+                    and line[s.start - 1:s.start] == "[" and line[s.end:s.end + 1] == "]":
+                at = s.start + len(prefix) + 1
+                lines[i] = lines[i][:s.start] + lines[i][at:]
+    return "".join(lines)
 
 
 # Implements [CPO§T81]
@@ -425,10 +444,18 @@ def read_back(p, files, defs, pinned):
             (tmp / ".cpo").write_bytes(p.files[cfg][1] if cfg in p.files else cfg.read_bytes())
         _, after, _ = docs.load(root=tmp, files=files)
 
-    # A tag pinned to a release names what that release called it.
-    before = Counter((c.path, c.line, c.role, p.tags.get(t, t)) for t, d in defs.items()
-                     for c in d.citations if (c.path, c.line, c.col) not in pinned)
-    now = Counter((c.path, c.line, c.role, t) for t, d in after.items() for c in d.citations)
+        # A tag pinned to a release names what that release called it.
+        still = {(f, n, s.start) for f in {f for f, _, _ in pinned}
+                 for n, line in enumerate(visible_lines(f, (tmp / f).read_text()), 1)
+                 for s in docs.tag_sites(line) if s.form == "pinned" and s.tag in p.tags}
+
+    # A role counts only in code; in a doc, a short citation has none and a
+    # full one may.
+    def places(defs, pins, tags):
+        return Counter((c.path, c.line, "" if docs.is_doc(c.path) else c.role, tags.get(t, t))
+                       for t, d in defs.items() for c in d.citations
+                       if (c.path, c.line, c.col) not in pins)
+    before, now = places(defs, pinned, p.tags), places(after, still, {})
     wrong = [f"{t} would no longer be defined at {d.path}:{d.line}" for t, d in defs.items()
              if (e := after.get(p.tags.get(t, t))) is None or (e.path, e.line) != (d.path, d.line)]
     wrong += [f"{path}:{line} would no longer cite {tag}; write that citation in full, in "

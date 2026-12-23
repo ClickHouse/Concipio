@@ -186,6 +186,17 @@ def test_a_rename_that_would_change_what_is_cited_is_refused(repo):
     assert "already defined" in alone
 
 
+# Tests [CPO§T82]
+def test_a_role_word_in_a_doc_or_a_pinned_tag_stops_no_rename(repo):
+    (repo / "a.md").write_text(A.replace("First.", "First. Implements [O1]."))
+    (repo / "x.py").write_text("# See X§B1@v1, X§M1@v1, and Implements [X§B2]\ndef f():\n    return 1\n")
+    commit(repo)
+    run(repo, ("X§O1", "Y§O1"))
+    assert "Implements [Y§O1]" in (repo / "a.md").read_text()
+    run(repo, ("X§B1", "X§B2"), ("X§B2", "X§B1"))
+    assert (repo / "x.py").read_text().startswith("# See X§B1@v1, X§M1@v1, and Implements [X§B1]\n")
+
+
 # Tests [CPO§T80]
 def test_a_list_of_plain_numbers_is_renamed_only_where_it_cites(repo):
     (repo / "b.md").write_text("# B\n\n**Y§1:** One, [1, 2], in [1, 64].\n\n**Y§2:** Two.\n")
@@ -334,6 +345,19 @@ def test_a_sig_is_retagged_not_proven(repo, key, committed):
     sig = text.split('Sig="')[1].split('"')[0]
     (repo / "a.md").write_text(text.replace(sig, sig[:-8] + "AAAAAAA="))
     assert standing(repo) == "invalid"
+
+
+# Tests [CPO§W59]
+def test_a_sig_squashed_with_a_retag_survives_a_citation_written_in_full(repo, key):
+    (repo / "a.md").write_text(A.replace("First.", "First, by [O1]."))
+    doc = doc_model.parse((repo / "a.md").read_bytes())
+    signing.sign(repo, "a.md", signing.targets("a.md", doc)[0], "Josh", key)
+    run(repo, ("X§O1", "Y§O1"))
+    commit(repo, "the signature and the retag, squashed")
+    assert "by [Y§O1]" in (repo / "a.md").read_text()
+    assert standing(repo) == "retagged"
+    (repo / "a.md").write_text((repo / "a.md").read_text().replace("First, by", "First, not by"))
+    assert standing(repo) == "stale"
 
 
 # Tests [CPO§W59]

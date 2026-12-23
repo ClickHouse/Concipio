@@ -665,3 +665,56 @@ def test_a_bare_number_after_a_source_citation_is_that_sources(tmp_path):
     _, d = run_lint(tmp_path)
     assert [p for p in d["problems"] if p["rule"] in ("dangling-tag", "dangling-section")] == [], \
         "§3 is CAVEATS', not DESIGN's"
+
+
+def split(tmp_path):
+    _, d = run_lint(tmp_path)
+    return [(p["path"], p["line"], p["key"], p["value"], p["message"])
+            for p in d["problems"] if p["rule"] == "split-namespace"]
+
+
+# Tests [CPO§T79]
+def test_a_namespace_defined_by_two_docs_is_reported_with_its_likely_owner(tmp_path):
+    lint_repo(tmp_path, {
+        "README.md": "# Top\n\n- **X§M1:** One. See [a](a.md), [b](b.md), [c](c.md).\n",
+        "a.md": "# A\n\n- **X§B1:** One.\n- **X§B2:** Two.\n  - **X§B3:** Nested.\n",
+        "b.md": "# B\n\n- **X§O1:** Own.\n- **X§B12:** Late.\n- **X§B5:** Five.\n",
+        "c.md": "# C\n\n- **X§B4:** Four.\n",
+    })
+    b, c = split(tmp_path)
+    assert b[:4] == ("b.md", 4, "X§B", 2) and c[:4] == ("c.md", 3, "X§B", 1)
+    assert "defines B5, B12 in X§B, which a.md looks like the owner of" in b[4]
+    assert "it defines B1 and 3 of the 6 tags" in b[4] and "c.md defines some too" in b[4]
+
+
+# Tests [CPO§T79]
+def test_the_doc_with_the_lowest_number_owns_however_few_it_defines(tmp_path):
+    lint_repo(tmp_path, {
+        "README.md": "# Top\n\n- **X§M10:** Ten. See [a](a.md).\n- **X§M11:** Eleven.\n",
+        "a.md": "# A\n\n- **X§M9:** Nine.\n",
+    })
+    assert [p[0] for p in split(tmp_path)] == ["README.md"]
+
+
+# Tests [CPO§T79]
+def test_namespaces_of_their_own_sources_and_bare_numbers_are_not_split(tmp_path):
+    lint_repo(tmp_path, {
+        "README.md": "# Top\n\n- **X§M1:** One. See [a](docs/a.md), [d](DESIGN.md), "
+                     "[e](E.md).\n- **X§1:** Bare.\n- **Y§A1:** Another prefix.\n",
+        "docs/a.md": "# A\n\nParent: [Top](../README.md)\n\n- **X§A1:** Child doc.\n"
+                     "- **X§MA1:** Longer namespace.\n- **X§2:** Bare.\n"
+                     "- **X§A2.k3:** Provisional.\n",
+        "DESIGN.md": "# D\n\n## 1. One\n\nText.\n",
+        "E.md": "# E\n\n## 2. Two\n\nText.\n",
+    }, cpo='[[source]]\ndoc = "DESIGN.md"\n\n[[source]]\ndoc = "E.md"\nprefix = "DESIGN"\n')
+    assert split(tmp_path) == []
+
+
+# Tests [CPO§T79]
+def test_a_declared_source_owns_the_namespace_its_headings_number(tmp_path):
+    lint_repo(tmp_path, {
+        "README.md": "# Top\n\n- **D§A2:** Two. See [d](DESIGN.md).\n- **D§A3:** Three.\n",
+        "DESIGN.md": "# D\n\n## A1. One\n\nText.\n",
+    }, cpo='[[source]]\ndoc = "DESIGN.md"\nprefix = "D"\n'
+           "heading = '^## (?P<id>[A-Z]\\d+)\\. '\n")
+    assert [(p[0], p[3]) for p in split(tmp_path)] == [("README.md", 2)]

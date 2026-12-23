@@ -281,6 +281,14 @@ that.
     own signatures. When that text changes, lint reports the signature
     stale. Signing the outline alone, the headings and statement names,
     is a later option.
+    - **CPO§W59:** Renaming tags with `cpo retag` keeps a signature, since
+      the person read the same text [T81]; any other change made with it
+      does not. A `Sig` proves exact bytes, so after a rename it no longer
+      verifies on the text as it stands. Concipio then undoes the recorded
+      renames, or reads the commit that wrote the signature, and calls it
+      `retagged`, never proven, if `Sig` verifies there. Where the project
+      requires proof [W55], that is not enough: the list of renames is no
+      person's signature, so lint asks the signer to sign again.
 - **CPO§W19:** Instead of signing, a reviewer may leave a directive,
   `{Restructure="split into three; the queue part belongs in queue.md"}`.
   A directive is a to-do point [Y8], and an item of the next plan that

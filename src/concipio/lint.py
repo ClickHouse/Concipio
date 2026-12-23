@@ -316,6 +316,7 @@ def check(root, files, defs, limits, cfg=None):
     problems += dangling_sections(root, files)
     problems += dangling_tags(root, files, defs)
     problems += split_namespaces(defs)
+    problems += reused_tags(root, defs)
     problems += history_in_headings(root, files, defs, (cfg or {}).get("lint", {}).get("history_words"))
     problems += quoted_headings(root, defs)
     problems += unread_headings(root, files)
@@ -506,18 +507,16 @@ def field_problems(root, files, defs, cfg, master):
 
 def last_changed(root, d):
     """The date the statement's lines last changed, by git blame, or today
-    if any of them are not yet committed."""
+    if any of them are not yet committed. A recorded rename of a tag in
+    them is no change [T81]."""
     import datetime
-    import subprocess
-    end = d.line + max(d.lines, 1) - 1
-    out = subprocess.run(["git", "blame", "--porcelain", "-L", f"{d.line},{end}", "--", d.path],
-                         cwd=root, capture_output=True, text=True)
-    if out.returncode != 0:
+    from . import retag
+    times = retag.line_times(root, d.path, set(range(d.line, d.line + max(d.lines, 1))))
+    if not times:
         return None
-    times = [int(l.split()[1]) for l in out.stdout.splitlines() if l.startswith("author-time ")]
-    if "0000000000000000000000000000000000000000" in out.stdout:
+    if None in times:
         return datetime.date.today().isoformat()
-    return datetime.date.fromtimestamp(max(times)).isoformat() if times else None
+    return datetime.date.fromtimestamp(max(times)).isoformat()
 
 
 def names_a_doc(before):
@@ -541,7 +540,10 @@ def dangling_tags(root, files, defs):
     was renamed, renumbered, or removed. A bare section number in code
     that another doc numbers as a heading is that doc's, and not
     dangling. One problem per file and tag, valued by how often."""
-    known = {t.split("§", 1)[0] for t in defs} | {s["prefix"] for s in docs.sources(root)}
+    from . import retag
+    gone = retag.retired(root)
+    known = {t.split("§", 1)[0] for t in [*defs, *gone]} | {
+        s["prefix"] for s in docs.sources(root)}
     elsewhere = set()
     for f in files:
         if docs.is_doc(f):
@@ -559,7 +561,8 @@ def dangling_tags(root, files, defs):
     for (path, tag), lines in sorted(found.items()):
         prefix, ident = tag.split("§", 1)
         above = docs.numbered_parent(ident)
-        why = (f"no section {ident}, though {prefix}§{above} exists: a list item, or a "
+        why = (f"which is retired: it became {renamed_to(gone[tag], defs)}"
+               if tag in gone else f"no section {ident}, though {prefix}§{above} exists: a list item, or a "
                "section since renumbered?" if above and f"{prefix}§{above}" in defs
                else "which no doc defines: renamed, renumbered, or removed?")
         # One problem per file and tag, which a baseline counts; every line
@@ -570,6 +573,21 @@ def dangling_tags(root, files, defs):
         out.append(Problem(path, min(lines), "dangling-tag", f"cites {tag}, {why}{where}",
                            tag, len(lines)))
     return out
+
+
+def renamed_to(tag, defs):
+    return f"{tag} ({defs[tag].name})" if tag in defs else f"{tag}, which nothing now defines"
+
+
+# Implements [CPO§T36]
+def reused_tags(root, defs):
+    """Definitions of a tag the retired list says became another."""
+    from . import retag
+    return [Problem(defs[t].path, defs[t].line, "reused-tag",
+                    f"defines {t} ({defs[t].name}), which is retired: it became "
+                    f"{renamed_to(new, defs)}. IDs are never reused, so give this one the "
+                    "next free ID", t, 1)
+            for t, new in retag.retired(root).items() if t in defs]
 
 
 # Implements [CPO§T79]
@@ -758,7 +776,7 @@ def stale_marks(root, files, defs, cfg):
 STANDARDS = {
     "completeness": ("orphan",),
     "correctness": ("dangling-section", "dangling-tag", "split-namespace",
-                    "stale-updated", "schema", "undeclared-field",
+                    "reused-tag", "stale-updated", "schema", "undeclared-field",
                     "field-syntax", "unverified-critical", "stale-critical",
                     "history-in-heading", "retired-term",
                     "retired-term-live", "unread-heading", "unbacked-claim",
@@ -885,12 +903,14 @@ def coverage(root, files, defs, exclude=(), strict=False, named=None):
 
 def code_changed_since(root, d, stamp):
     """A code file citing the statement that git says changed after the
-    date, or None."""
+    date, or None. A commit that only renamed tags there changed no code
+    [T81]."""
     import subprocess
+    from . import retag
     for path in sorted({c.path for c in d.citations if not docs.is_doc(c.path)}):
-        out = subprocess.run(["git", "log", "-1", "--format=%cs", f"--since={stamp} 23:59:59",
+        out = subprocess.run(["git", "log", "--format=%H", f"--since={stamp} 23:59:59",
                               "--", path], cwd=root, capture_output=True, text=True)
-        if out.stdout.strip():
+        if any(not retag.only_renames(root, sha, path) for sha in out.stdout.split()):
             return path
     return None
 

@@ -328,11 +328,12 @@ def check_pairs(root, pairs, defs, errors):
             wrong.append(f"{asked} is not defined" + (
                 f": it already became {gone[past[0]]}" if past else ""))
             continue
-        old = found[0]
+        old, new = found[0], docs.typed(new)
         if "§" not in new:
             new = f"{old.split('§')[0]}§{new}"
         if not docs.TAG.fullmatch(new):
-            wrong.append(f"{new} is not a tag: an ID is a number, after capital letters if any")
+            wrong.append(f"{new} is not a tag: an ID is a number, after "
+                         "capital letters if any, as M3, or a name and a dot, as Exp.Store.3")
         elif new == old:
             wrong.append(f"{old} is renamed to itself")
         elif old in tags:

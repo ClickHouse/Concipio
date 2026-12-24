@@ -444,3 +444,55 @@ def test_a_citation_after_a_definition_is_found_where_it_is(repo):
     _, defs, _ = docs.load(root=repo)
     [c] = [c for c in defs["X§M1"].citations if c.path == "a.md"]
     assert A.splitlines()[c.line - 1][c.col:c.end] == "X§M1"
+
+
+# Tests [CPO§T84]
+def test_tags_may_be_named_with_dotted_namespaces(repo):
+    run(repo, ("B1", "Exp.Store.1"), ("X§B2", "X#Exp.Store.2"), ("B3", "Exp.Store.10"), ("O1", "Exp.1"))
+    a = (repo / "a.md").read_text()
+    assert "- **X§Exp.Store.2:** Second, after [Exp.Store.1] and [Exp.Store.1, Exp.Store.10], like X§M1." in a
+    assert (repo / "x.py").read_text().startswith("# Implements [X§Exp.Store.2]\n")
+    _, defs, errors = docs.load(repo)
+    assert not errors and not defs.unresolved
+    assert defs["X§Exp.Store.10"].parent == "X§Exp.Store.2"
+    assert [c.role for c in defs["X§Exp.Store.2"].citations if c.path == "x.py"] == ["implementation"]
+    assert sorted(defs, key=docs.sort_key) == [
+        "X§Exp.1", "X§Exp.Store.1", "X§Exp.Store.2", "X§Exp.Store.10", "X§M1"]
+    # Exp and Exp.Store are namespaces apart, so neither doc splits one.
+    assert not lint.split_namespaces(defs)
+
+
+# Tests [CPO§T84]
+def test_a_bracketed_name_cites_only_a_namespace_some_doc_defines(tmp_path):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "a.md").write_text(
+        "- **X§Exp.Store.1:** One, as in [Fig.2] and [Exp.9].\n- **X§Exp.Store.2:** Two, after [Exp.Store.7].\n")
+    _, defs, _ = docs.load(tmp_path)
+    assert [u[2] for u in defs.unresolved] == ["X§Exp.Store.7"]
+
+
+# Tests [CPO§T84]
+@pytest.mark.parametrize("ident, parts", [
+    ("3", ("", 3)), ("M3", ("M", 3)), ("STORE12", ("STORE", 12)), ("M50.k3", ("M", 50)),
+    ("Store.3", ("Store", 3)), ("Exp.Store.3", ("Exp.Store", 3)), ("T.4.k3", ("T", 4))])
+def test_an_id_has_a_namespace_and_a_number(ident, parts):
+    assert docs.TAG.fullmatch(f"X§{ident}")
+    assert docs.namespace(ident) == parts
+
+
+# Tests [CPO§T84]
+@pytest.mark.parametrize("ident", ["Exp.Store", "exp.1", "Exp.Store3", "Exp..1", "S3.Store.1"])
+def test_other_names_are_not_ids(ident):
+    assert not docs.TAG.fullmatch(f"X§{ident}")
+
+
+# Tests [CPO§T85]
+def test_a_hash_stands_for_the_section_sign_when_typed(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    assert cli.main(["show", "X#B2"]) == 0
+    assert "X§B2" in capsys.readouterr().out
+    assert cli.main(["list", "X#B"]) == 0
+    assert "X§B1" in capsys.readouterr().out
+    # In a file it is not a tag: `X#1` may be an issue.
+    (repo / "b.md").write_text(B + "\nSee X#B9 and X#1.\n")
+    assert not docs.load(repo)[1].unresolved

@@ -84,7 +84,7 @@ def cmd_retag(args, repo):
 def cmd_show(args, defs):
     queries = [q for arg in args.tags for q in re.split(r"[,\s]+", arg.strip("[]")) if q]
     found, missing = [], []
-    for q in queries:
+    for q in map(docs.typed, queries):
         tags = docs.resolve(q, defs)
         if len(tags) == 1:
             found.append(defs[tags[0]])
@@ -112,7 +112,7 @@ def matches_where(d, wheres):
 
 
 def cmd_list(args, defs):
-    want = args.namespaces
+    want = [docs.typed(w) for w in args.namespaces]
     defs = {t: d for t, d in defs.items() if matches_where(d, getattr(args, "where", None))}
     rows = [defs[t] for t in sorted(defs, key=docs.sort_key)
             if (d := defs[t])

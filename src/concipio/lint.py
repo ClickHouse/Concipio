@@ -597,9 +597,9 @@ def split_namespaces(defs):
     spaces = {}
     for d in defs.values():
         prefix, ident = d.tag.split("§", 1)
-        letters = re.match(r"[A-Z]*", ident).group(0)
-        if letters:
-            spaces.setdefault(f"{prefix}§{letters}", {}).setdefault(d.path, []).append(d)
+        space, _ = docs.namespace(ident)
+        if space:
+            spaces.setdefault(f"{prefix}§{space}", {}).setdefault(d.path, []).append(d)
     out = []
     for space, by_doc in sorted(spaces.items()):
         if len(by_doc) < 2:

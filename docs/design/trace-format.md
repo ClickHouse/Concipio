@@ -30,6 +30,9 @@ overrides a default, and the retired list [T36] only once a tag is renamed.
     may belong to different docs. Letters suit a few docs cited often, and
     names suit many. A bracketed name such as `[Fig.2]` is a citation only
     if some doc defines tags in that namespace.
+    - **CPO§T86:** `cpo list Exp` lists that namespace alone, and `cpo list
+      Exp.` every tag whose ID begins so, `Exp.Store.3` included. It also
+      takes a prefix or a whole tag.
   - **CPO§T85:** On the command line, `#` may stand for `§`, which few
     keyboards have: `cpo show CPO#T2`. Files always say `§`, since there
     `name#12` is commonly an issue or a link.

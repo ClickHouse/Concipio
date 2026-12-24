@@ -116,8 +116,7 @@ def cmd_list(args, defs):
     defs = {t: d for t, d in defs.items() if matches_where(d, getattr(args, "where", None))}
     rows = [defs[t] for t in sorted(defs, key=docs.sort_key)
             if (d := defs[t])
-            and (not want or any(d.tag.split("§")[1].startswith(w) or
-                               d.tag.startswith(w) for w in want))]
+            and (not want or any(docs.within(t, w) for w in want))]
     emit([{"tag": d.tag, "name": d.name, "path": d.path, "line": d.line}
           for d in rows],
          "\n".join(f"{d.tag:<10} {d.name}" for d in rows), args.json)
@@ -179,7 +178,8 @@ def build_parser():
     show = add("show", "show tags, spans, concepts, or statements")
     show.add_argument("tags", nargs="+", help="tags, IDs, or lists such as '[M3, R4]'")
     lst = add("list", "list defined tags with their names")
-    lst.add_argument("namespaces", nargs="*", help="limit to these namespaces, such as M or R")
+    lst.add_argument("namespaces", nargs="*", help="limit to these: a namespace, such as M or Exp.Store; Exp. for "
+                     "every namespace within Exp; a prefix; or a tag")
     lst.add_argument("--where", action="append", metavar="KEY=VALUE",
                      help="only statements whose field has this value")
     add("brief", "print what no agent or person may lose: critical statements and active work")

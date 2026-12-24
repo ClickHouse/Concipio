@@ -462,6 +462,17 @@ def test_tags_may_be_named_with_dotted_namespaces(repo):
     assert not lint.split_namespaces(defs)
 
 
+# Tests [CPO§T86]
+@pytest.mark.parametrize("asked, listed", [
+    ("Exp", ["X§Exp.1"]), ("X#Exp", ["X§Exp.1"]), ("Exp.Store", ["X§Exp.Store.3"]),
+    ("Exp.", ["X§Exp.1", "X§Exp.Store.3"]), ("X§Exp.", ["X§Exp.1", "X§Exp.Store.3"]),
+    ("M", ["X§M1", "X§M12", "Y§M1"]), ("M1", ["X§M1", "Y§M1"]), ("MA", ["X§MA1"]), ("Y", ["Y§M1"]), ("Y§M", ["Y§M1"]),
+    ("X§", ["X§Exp.1", "X§Exp.Store.3", "X§M1", "X§M12", "X§MA1"])])
+def test_list_limits_to_a_namespace(asked, listed):
+    tags = ["X§Exp.1", "X§Exp.Store.3", "X§M1", "X§M12", "X§MA1", "Y§M1"]
+    assert [t for t in tags if docs.within(t, docs.typed(asked))] == listed
+
+
 # Tests [CPO§T84]
 def test_a_bracketed_name_cites_only_a_namespace_some_doc_defines(tmp_path):
     git(tmp_path, "init", "-q")

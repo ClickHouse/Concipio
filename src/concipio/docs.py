@@ -781,6 +781,16 @@ def sort_key(tag):
     return (prefix, *namespace(ident), ident)
 
 
+# Implements [CPO§T86]
+def within(tag, want):
+    """Whether a tag is what `cpo list` was asked for."""
+    prefix, ident = tag.split("§", 1)
+    asked, sign, rest = want.rpartition("§")
+    if want == prefix or sign and asked != prefix:
+        return want == prefix
+    return rest in ("", ident, namespace(ident)[0]) or rest.endswith(".") and ident.startswith(rest)
+
+
 # Implements [CPO§T85]
 def typed(query):
     """A tag as someone typed it, with `#` for the `§` few keyboards have."""

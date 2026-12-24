@@ -21,9 +21,18 @@ overrides a default, and the retired list [T36] only once a tag is renamed.
 
 - **CPO§T2:** A tag is a prefix, the section sign, and an ID: `GROW§3` or
   `CPO§M3`. The prefix may be any string without whitespace or brackets,
-  including emoji. An ID is a number, optionally preceded by capital letters
-  naming a namespace, and followed, while the ID is provisional, by a suffix
-  [T31].
+  including emoji. An ID is a number, optionally preceded by a namespace
+  [T84], and followed, while the ID is provisional, by a suffix [T31].
+  - **CPO§T84:** A namespace is capital letters written against the number,
+    as in `M3`, or a name and a dot, as in `Store.3`. A name starts with a
+    capital, holds only letters, and may nest with dots of its own, as in
+    `Exp.Store.3`; each name is a namespace apart, so `Exp` and `Exp.Store`
+    may belong to different docs. Letters suit a few docs cited often, and
+    names suit many. A bracketed name such as `[Fig.2]` is a citation only
+    if some doc defines tags in that namespace.
+  - **CPO§T85:** On the command line, `#` may stand for `§`, which few
+    keyboards have: `cpo show CPO#T2`. Files always say `§`, since there
+    `name#12` is commonly an issue or a link.
 - **CPO§T3:** A doc's definitions choose its prefix; no config declares it.
   Concipio finds every definition by scanning the repository's Markdown, so a
   citation needs no path, and two docs that define the same tag fail the

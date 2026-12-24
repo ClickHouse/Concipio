@@ -6,7 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PREFIX = r"[^\s\[\]§*`()'\",;:]+"
-ID = r"[A-Z]*\d+(?:\.[a-z0-9]+)?"
+# Implements [CPO§T84]
+# A namespace is capital letters written against the number, as `M3`, or a
+# name set off from it by a dot, whose own dots nest, as `Exp.Store.3`.
+NAME = r"[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)*"
+ID = rf"(?:[A-Z]*\d+|{NAME}\.\d+)(?:\.[a-z0-9]+)?"
+ID_PARTS = re.compile(rf"(?:(?P<letters>[A-Z]*)|(?P<name>{NAME})\.)(?P<number>\d+)")
 TAG = re.compile(rf"({PREFIX})§({ID})")
 
 # Implements [CPO§T4]
@@ -416,6 +421,7 @@ def find_citations(root, files, defs):
     defined_prefixes = {}
     for d in defs.values():
         defined_prefixes.setdefault(d.path, set()).add(d.tag.split("§")[0])
+    spaces = {(t.split("§")[0], namespace(t.split("§", 1)[1])[0]) for t in defs}
     for path in files:
         try:
             text = (root / path).read_text()
@@ -435,7 +441,11 @@ def find_citations(root, files, defs):
                     role = "reference" if s.form == "short" else role_before(line, s.start - 1)
                     defs[s.tag].citations.append(Citation(path, n, role, text, s.start, s.end))
                 elif s.form == "short":
-                    unresolved(defs, path, n, s.tag)
+                    # `[Fig.2]` is prose, unless a doc has such a namespace.
+                    prefix, ident = s.tag.split("§", 1)
+                    m = ID_PARTS.match(ident)
+                    if not m["name"] or (prefix, m["name"]) in spaces:
+                        unresolved(defs, path, n, s.tag)
                 elif s.form == "full":
                     # A numbered section's ID runs on past the digits, as
                     # `DESIGN§5c` does; the source reader counts such a
@@ -756,15 +766,31 @@ def load(start=".", root=None, files=None):
     return root, defs, errors
 
 
+def namespace(ident):
+    """An ID's namespace and number: ("M", 3) for `M3`, and ("Exp.Store", 3)
+    for `Exp.Store.3`. The namespace is empty for a plain number, and for
+    whatever a source's own pattern calls a section."""
+    m = ID_PARTS.match(ident)
+    if not m:
+        return "", 0
+    return m["letters"] or m["name"] or "", int(m["number"])
+
+
 def sort_key(tag):
     prefix, ident = tag.split("§", 1)
-    m = re.match(r"([A-Z]*)(\d+)", ident)
-    return (prefix, m.group(1), int(m.group(2)), ident)
+    return (prefix, *namespace(ident), ident)
+
+
+# Implements [CPO§T85]
+def typed(query):
+    """A tag as someone typed it, with `#` for the `§` few keyboards have."""
+    return query if "§" in query else query.replace("#", "§", 1)
 
 
 def resolve(query, defs):
     """Accept a full tag, or an ID that one prefix in the repository
     defines."""
+    query = typed(query)
     if query in defs:
         return [query]
     if "§" in query:

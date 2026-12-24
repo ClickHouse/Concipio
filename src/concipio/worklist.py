@@ -241,9 +241,12 @@ def standing(state, tag, fp, now=None):
 
 def unit_name(defs, name):
     """A unit as the agent wrote it, which a shell makes awkward to type
-    with a `§`: `DESIGN1b` or `DESIGN:1b` for `DESIGN§1b`, or `1b` alone
-    when one doc numbers a section so. Anything else is left as it is."""
-    if name in defs or "§" in name or "/" in name:
+    with a `§`: `DESIGN1b`, `DESIGN:1b` or `DESIGN#1b` for `DESIGN§1b`, or
+    `1b` alone when one doc numbers a section so. Anything else is left as
+    it is."""
+    if docs.typed(name) in defs:
+        return docs.typed(name)
+    if "§" in name or "/" in name:
         return name
     plain = name.replace(":", "")
     match = [t for t in defs if t.replace("§", "") == plain] or \
